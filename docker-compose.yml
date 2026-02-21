@@ -1,0 +1,49 @@
+version: "3.9"
+
+services:
+
+  # ── API ──────────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .                 # project root (where Dockerfile lives)
+      dockerfile: Dockerfile
+      target: runtime
+    image: blackrock-api:latest
+    container_name: blackrock_api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      PORT: 8000
+      LOG_LEVEL: info
+    volumes:
+      # Persist rotated log files outside the container
+      - ./logs:/app/logs
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/docs')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # ── One-shot test runner ─────────────────────────────────────────────────
+  tests:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder
+    image: blackrock-api:test
+    container_name: blackrock_tests
+    # Mount the full project so tests can import app/ and test/ together
+    volumes:
+      - .:/build
+    working_dir: /build
+    # Install test deps and run pytest against test/
+    entrypoint: >
+      sh -c "pip install --quiet pytest httpx
+      && PYTHONPATH=app pytest test/test_blackrock_api.py -v --tb=short"
+    depends_on:
+      - api
+    profiles:
+      - test                     # docker compose --profile test up tests
